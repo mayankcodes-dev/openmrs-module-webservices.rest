@@ -24,6 +24,7 @@ import java.util.Set;
 import javax.xml.bind.DatatypeConverter;
 
 import org.apache.commons.lang3.StringUtils;
+import org.hibernate.Hibernate;
 import org.openmrs.Concept;
 import org.openmrs.ConceptNumeric;
 import org.openmrs.Drug;
@@ -34,6 +35,8 @@ import org.openmrs.Patient;
 import org.openmrs.api.APIException;
 import org.openmrs.api.ObsService;
 import org.openmrs.api.context.Context;
+import org.openmrs.module.webservices.rest.web.api.RestHelperService;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
 import org.openmrs.module.webservices.rest.web.RequestContext;
@@ -264,6 +267,62 @@ public class ObsResource1_8 extends DataDelegatingCrudResource<Obs> implements U
 	}
 	
 	/**
+	 * Observations are saved and validated as owned children of their parent encounter or parent
+	 * observation group (e.g., O3 forms voiding or updating existing observations via POST
+	 * /encounter).
+	 *
+	 * @see org.openmrs.module.webservices.rest.web.resource.api.Converter#isOwnedByParent(Object,
+	 *      Object)
+	 */
+	@Override
+	public boolean isOwnedByParent(Obs instance, Object parentInstance) {
+		if (instance == null || parentInstance == null) {
+			return false;
+		}
+		if (parentInstance instanceof Encounter) {
+			return instance.getEncounter() != null && OpenmrsUtil.nullSafeEquals(instance.getEncounter(), parentInstance);
+		}
+		if (parentInstance instanceof Obs) {
+			return instance.getObsGroup() != null && OpenmrsUtil.nullSafeEquals(instance.getObsGroup(), parentInstance);
+		}
+		return false;
+	}
+	
+	/**
+	 * Populates an observation with Hibernate auto-flush suspended so in-setter lookups cannot
+	 * flush partially modified immutable observations, then detaches dirty unvoided existing
+	 * observations after initializing associations needed by {@code ObsService.saveObs}.
+	 */
+	@Override
+	public void setConvertedProperties(Obs delegate, Map<String, Object> propertyMap,
+	        DelegatingResourceDescription description, boolean mustIncludeRequiredProperties) throws ConversionException {
+		RestHelperService helper = Context.isSessionOpen() ? Context.getService(RestHelperService.class) : null;
+		if (helper != null) {
+			helper.executeWithManualFlush(() -> super.setConvertedProperties(delegate, propertyMap, description,
+			    mustIncludeRequiredProperties));
+		} else {
+			super.setConvertedProperties(delegate, propertyMap, description, mustIncludeRequiredProperties);
+		}
+		if (delegate != null && delegate.getObsId() != null && !Boolean.TRUE.equals(delegate.getVoided())
+		        && delegate.isDirty() && Context.isSessionOpen()) {
+			Hibernate.initialize(delegate.getConcept());
+			Hibernate.initialize(delegate.getPerson());
+			Hibernate.initialize(delegate.getLocation());
+			Hibernate.initialize(delegate.getEncounter());
+			Hibernate.initialize(delegate.getObsGroup());
+			Hibernate.initialize(delegate.getOrder());
+			Hibernate.initialize(delegate.getValueCoded());
+			Hibernate.initialize(delegate.getValueCodedName());
+			Hibernate.initialize(delegate.getValueDrug());
+			Hibernate.initialize(delegate.getCreator());
+			Hibernate.initialize(delegate.getVoidedBy());
+			Hibernate.initialize(delegate.getReferenceRange());
+			Hibernate.initialize(delegate.getGroupMembers(true));
+			Context.evictFromSession(delegate);
+		}
+	}
+	
+	/**
 	 * @see org.openmrs.module.webservices.rest.web.resource.impl.DelegatingResourceHandler#save(Object)
 	 */
 	@Override
@@ -423,6 +482,12 @@ public class ObsResource1_8 extends DataDelegatingCrudResource<Obs> implements U
 	 */
 	@PropertySetter("groupMembers")
 	public static void setGroupMembers(Obs obsGroup, Set<Obs> members) {
+		if (members == null) {
+			if (obsGroup.getGroupMembers() != null && !obsGroup.getGroupMembers().isEmpty()) {
+				obsGroup.setGroupMembers(null);
+			}
+			return;
+		}
 		for (Obs member : members) {
 			member.setObsGroup(obsGroup);
 		}

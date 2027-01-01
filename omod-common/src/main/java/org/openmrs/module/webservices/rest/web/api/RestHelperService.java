@@ -39,6 +39,16 @@ public interface RestHelperService {
 	
 	List<DelegatingSubclassHandler> getRegisteredRegisteredSubclassHandlers();
 	
+	/**
+	 * Executes the given action with Hibernate flush mode temporarily set to MANUAL, restoring the
+	 * prior flush mode afterward.
+	 *
+	 * @param action the action to run
+	 */
+	default void executeWithManualFlush(Runnable action) {
+		action.run();
+	}
+	
 	public static class Field {
 		
 		private final String name;

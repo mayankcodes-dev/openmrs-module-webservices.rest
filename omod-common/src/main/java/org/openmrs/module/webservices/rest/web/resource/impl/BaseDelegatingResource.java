@@ -14,6 +14,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -645,11 +646,81 @@ public abstract class BaseDelegatingResource<T> extends BaseDelegatingConverter<
 		}
 	}
 	
+	private static final Set<String> READ_ONLY_AUDIT_PROPERTIES = Set.of("creator", "dateCreated", "changedBy",
+	    "dateChanged", "voidedBy", "dateVoided", "retiredBy", "dateRetired");
+	
+	/**
+	 * Updates an existing instance for a nested payload using this resource's updatable property
+	 * rules and unchanged-value filtering.
+	 *
+	 * @param delegate the existing domain object
+	 * @param propertyMap properties from the nested payload
+	 * @throws ConversionException if conversion fails or updating is unsupported
+	 */
+	public void setConvertedPropertiesForNestedUpdate(T delegate, Map<String, Object> propertyMap)
+	        throws ConversionException {
+		try {
+			DelegatingResourceHandler<? extends T> handler;
+			try {
+				handler = getResourceHandler(delegate);
+			}
+			catch (Exception e) {
+				handler = this;
+			}
+			DelegatingResourceDescription description = handler.getUpdatableProperties();
+			if (delegate instanceof Retireable) {
+				description.addProperty("retired");
+				description.addProperty("retireReason");
+			} else if (delegate instanceof Voidable) {
+				description.addProperty("voided");
+				description.addProperty("voidReason");
+			}
+			Map<String, Object> sanitizedMap = new HashMap<String, Object>(propertyMap);
+			for (String auditProp : READ_ONLY_AUDIT_PROPERTIES) {
+				if (!description.getProperties().containsKey(auditProp)) {
+					sanitizedMap.remove(auditProp);
+				}
+			}
+			setConvertedProperties(delegate, sanitizedMap, description, false);
+		}
+		catch (ResourceDoesNotSupportOperationException ex) {
+			throw new ConversionException("Resource does not support updating nested " + delegate.getClass(), ex);
+		}
+	}
+	
 	private boolean unchangedValue(Object oldValue, Object newValue) {
 		if (newValue instanceof Map && oldValue != null && !(oldValue instanceof Map)) {
 			newValue = ConversionUtil.convert(newValue, oldValue.getClass());
 			if (oldValue instanceof OpenmrsObject) {
 				return ((OpenmrsObject) oldValue).getUuid().equals(((OpenmrsObject) newValue).getUuid());
+			}
+		}
+		if (oldValue instanceof OpenmrsObject && newValue instanceof String) {
+			return OpenmrsUtil.nullSafeEquals(((OpenmrsObject) oldValue).getUuid(), newValue);
+		}
+		if (oldValue instanceof Date && newValue instanceof String) {
+			try {
+				Date converted = (Date) ConversionUtil.convert(newValue, Date.class);
+				if (converted != null && ((Date) oldValue).getTime() == converted.getTime()) {
+					return true;
+				}
+			}
+			catch (ConversionException ex) {
+				// Treat unparseable date strings as changed so setProperty reports the normal error.
+			}
+		}
+		if (oldValue instanceof Enum && newValue instanceof String) {
+			if (((Enum<?>) oldValue).name().equals(newValue)) {
+				return true;
+			}
+		}
+		if (oldValue instanceof Number && newValue instanceof Number && !oldValue.getClass().equals(newValue.getClass())) {
+			boolean oldIsInt = oldValue instanceof Integer || oldValue instanceof Short || oldValue instanceof Byte;
+			boolean newIsInt = newValue instanceof Integer || newValue instanceof Short || newValue instanceof Byte;
+			boolean oldIsFloat = oldValue instanceof Double || oldValue instanceof Float;
+			boolean newIsFloat = newValue instanceof Double || newValue instanceof Float;
+			if ((oldIsInt && newIsFloat) || (newIsInt && oldIsFloat)) {
+				return Double.compare(((Number) oldValue).doubleValue(), ((Number) newValue).doubleValue()) == 0;
 			}
 		}
 		return OpenmrsUtil.nullSafeEquals(oldValue, newValue);

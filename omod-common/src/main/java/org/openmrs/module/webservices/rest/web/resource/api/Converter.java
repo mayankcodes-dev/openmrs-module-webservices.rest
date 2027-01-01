@@ -56,4 +56,17 @@ public interface Converter<T> {
 	 */
 	void setProperty(Object instance, String propertyName, Object value) throws ConversionException;
 	
+	/**
+	 * Determines whether an existing nested object resolved by unique ID is owned by the given
+	 * parent instance and should be updated in place when referenced inside a nested payload for
+	 * that parent.
+	 *
+	 * @param instance the existing object fetched by unique ID
+	 * @param parentInstance the parent object currently being populated
+	 * @return {@code true} if {@code instance} is owned by {@code parentInstance}
+	 */
+	default boolean isOwnedByParent(T instance, Object parentInstance) {
+		return false;
+	}
+	
 }

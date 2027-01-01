@@ -684,4 +684,112 @@ public class EncounterController1_9Test extends MainResourceControllerTest {
 		Assertions.assertEquals(originalStopDatetime, vs.getVisitByUuid(RestTestConstants1_9.VISIT_UUID).getStopDatetime());
 		Assertions.assertEquals(originalLocationName, Context.getLocationService().getLocationByUuid(locationUuid).getName());
 	}
+	
+	@Test
+	public void updateEncounter_shouldUpdateAndVoidOwnedObsWhenSentByUuid() throws Exception {
+		EncounterService es = Context.getEncounterService();
+		Encounter template = es.getEncounterByUuid(getUuid());
+		
+		Encounter enc = new Encounter();
+		enc.setPatient(template.getPatient());
+		enc.setEncounterType(template.getEncounterType());
+		enc.setLocation(template.getLocation());
+		enc.setEncounterDatetime(template.getEncounterDatetime());
+		
+		Obs obsToUpdate = new Obs();
+		obsToUpdate.setPerson(template.getPatient());
+		obsToUpdate.setConcept(Context.getConceptService().getConcept(5089));
+		obsToUpdate.setValueNumeric(70.0);
+		obsToUpdate.setObsDatetime(template.getEncounterDatetime());
+		enc.addObs(obsToUpdate);
+		
+		Obs obsToVoid = new Obs();
+		obsToVoid.setPerson(template.getPatient());
+		obsToVoid.setConcept(Context.getConceptService().getConcept(5089));
+		obsToVoid.setValueNumeric(60.0);
+		obsToVoid.setObsDatetime(template.getEncounterDatetime());
+		enc.addObs(obsToVoid);
+		
+		Obs groupMember = new Obs();
+		groupMember.setPerson(template.getPatient());
+		groupMember.setConcept(Context.getConceptService().getConcept(5089));
+		groupMember.setValueNumeric(80.0);
+		groupMember.setObsDatetime(template.getEncounterDatetime());
+		
+		Obs obsGroup = new Obs();
+		obsGroup.setPerson(template.getPatient());
+		obsGroup.setConcept(Context.getConceptService().getConcept(23));
+		obsGroup.setObsDatetime(template.getEncounterDatetime());
+		obsGroup.addGroupMember(groupMember);
+		enc.addObs(obsGroup);
+		
+		es.saveEncounter(enc);
+		Context.flushSession();
+		Context.clearSession();
+		
+		String obsToUpdateUuid = obsToUpdate.getUuid();
+		String obsToVoidUuid = obsToVoid.getUuid();
+		String obsGroupUuid = obsGroup.getUuid();
+		String groupMemberUuid = groupMember.getUuid();
+		
+		SimpleObject payload = new SimpleObject().add("obs",
+		    Arrays.asList(new SimpleObject().add("uuid", obsToUpdateUuid).add("value", 51.0),
+		        new SimpleObject().add("uuid", obsToVoidUuid).add("voided", true),
+		        new SimpleObject().add("uuid", obsGroupUuid).add("groupMembers",
+		            java.util.Collections.singletonList(new SimpleObject().add("uuid", groupMemberUuid).add("value", 85.0)))));
+		
+		handle(newPostRequest(getURI() + "/" + enc.getUuid(), payload));
+		Context.flushSession();
+		Context.clearSession();
+		
+		Assertions.assertTrue(Context.getObsService().getObsByUuid(obsToVoidUuid).getVoided());
+		Assertions.assertTrue(Context.getObsService().getObsByUuid(obsToUpdateUuid).getVoided());
+		Assertions.assertTrue(Context.getObsService().getObsByUuid(groupMemberUuid).getVoided());
+		
+		Encounter reloaded = es.getEncounterByUuid(enc.getUuid());
+		Obs revisedObs = reloaded.getObsAtTopLevel(false).stream()
+		        .filter(o -> o.getPreviousVersion() != null && obsToUpdateUuid.equals(o.getPreviousVersion().getUuid()))
+		        .findFirst().orElse(null);
+		Assertions.assertNotNull(revisedObs);
+		Assertions.assertEquals(51.0, revisedObs.getValueNumeric());
+		
+		Obs reloadedGroup = reloaded.getObsAtTopLevel(false).stream()
+		        .filter(o -> obsGroupUuid.equals(o.getUuid()))
+		        .findFirst().orElse(null);
+		Assertions.assertNotNull(reloadedGroup);
+		Obs revisedMember = reloadedGroup.getGroupMembers(false).stream()
+		        .filter(m -> m.getPreviousVersion() != null && groupMemberUuid.equals(m.getPreviousVersion().getUuid()))
+		        .findFirst().orElse(null);
+		Assertions.assertNotNull(revisedMember);
+		Assertions.assertEquals(85.0, revisedMember.getValueNumeric());
+	}
+	
+	@Test
+	public void updateEncounter_shouldNotModifyObsBelongingToAnotherEncounterWhenSentByUuid() throws Exception {
+		EncounterService es = Context.getEncounterService();
+		Encounter otherEncounter = es.getEncounter(4);
+		
+		Obs otherObs = new Obs();
+		otherObs.setPerson(otherEncounter.getPatient());
+		otherObs.setConcept(Context.getConceptService().getConcept(5089));
+		otherObs.setValueNumeric(75.0);
+		otherObs.setObsDatetime(otherEncounter.getEncounterDatetime());
+		otherObs.setEncounter(otherEncounter);
+		Context.getObsService().saveObs(otherObs, "test");
+		
+		Context.flushSession();
+		Context.clearSession();
+		
+		String otherObsUuid = otherObs.getUuid();
+		SimpleObject payload = new SimpleObject().add("obs", java.util.Collections
+		        .singletonList(new SimpleObject().add("uuid", otherObsUuid).add("value", 999.0).add("voided", true)));
+		
+		handle(newPostRequest(getURI() + "/" + getUuid(), payload));
+		Context.flushSession();
+		Context.clearSession();
+		
+		Obs reloadedOtherObs = Context.getObsService().getObsByUuid(otherObsUuid);
+		Assertions.assertFalse(reloadedOtherObs.getVoided());
+		Assertions.assertEquals(75.0, reloadedOtherObs.getValueNumeric());
+	}
 }

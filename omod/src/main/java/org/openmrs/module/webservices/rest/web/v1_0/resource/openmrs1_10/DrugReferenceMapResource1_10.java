@@ -9,8 +9,10 @@
  */
 package org.openmrs.module.webservices.rest.web.v1_0.resource.openmrs1_10;
 
+import org.openmrs.Drug;
 import org.openmrs.DrugReferenceMap;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.module.webservices.rest.web.annotation.PropertyGetter;
 import org.openmrs.module.webservices.rest.web.annotation.Resource;
 import org.openmrs.module.webservices.rest.web.api.RestHelperService;
@@ -62,6 +64,20 @@ public class DrugReferenceMapResource1_10 extends DelegatingCrudResource<DrugRef
 	@Override
 	public void purge(DrugReferenceMap delegate, RequestContext context) throws ResponseException {
 		throw new ResourceDoesNotSupportOperationException();
+	}
+	
+	/**
+	 * Drug reference maps are persisted and validated via cascade on their owning drug.
+	 *
+	 * @see org.openmrs.module.webservices.rest.web.resource.api.Converter#isOwnedByParent(Object,
+	 *      Object)
+	 */
+	@Override
+	public boolean isOwnedByParent(DrugReferenceMap instance, Object parentInstance) {
+		if (instance == null || !(parentInstance instanceof Drug)) {
+			return false;
+		}
+		return instance.getDrug() != null && OpenmrsUtil.nullSafeEquals(instance.getDrug(), parentInstance);
 	}
 	
 	@Override

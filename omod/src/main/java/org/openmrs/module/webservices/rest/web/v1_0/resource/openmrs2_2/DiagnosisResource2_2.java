@@ -14,8 +14,10 @@ import java.util.Date;
 import org.apache.commons.lang3.StringUtils;
 import org.openmrs.ConditionVerificationStatus;
 import org.openmrs.Diagnosis;
+import org.openmrs.Encounter;
 import org.openmrs.Patient;
 import org.openmrs.api.context.Context;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.module.webservices.docs.swagger.core.property.EnumProperty;
 import org.openmrs.module.webservices.rest.web.ConversionUtil;
 import org.openmrs.module.webservices.rest.web.RequestContext;
@@ -95,6 +97,21 @@ public class DiagnosisResource2_2 extends DataDelegatingCrudResource<Diagnosis> 
 	@Override
 	public void purge(Diagnosis diagnosis, RequestContext requestContext) throws ResponseException {
 		Context.getDiagnosisService().purgeDiagnosis(diagnosis);
+	}
+	
+	/**
+	 * Diagnoses are saved and validated as owned children of their parent encounter when updated
+	 * via POST /encounter.
+	 *
+	 * @see org.openmrs.module.webservices.rest.web.resource.api.Converter#isOwnedByParent(Object,
+	 *      Object)
+	 */
+	@Override
+	public boolean isOwnedByParent(Diagnosis instance, Object parentInstance) {
+		if (instance == null || !(parentInstance instanceof Encounter)) {
+			return false;
+		}
+		return instance.getEncounter() != null && OpenmrsUtil.nullSafeEquals(instance.getEncounter(), parentInstance);
 	}
 	
 	/**

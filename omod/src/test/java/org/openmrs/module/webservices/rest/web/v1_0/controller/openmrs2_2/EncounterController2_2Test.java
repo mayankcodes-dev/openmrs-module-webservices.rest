@@ -12,7 +12,12 @@ package org.openmrs.module.webservices.rest.web.v1_0.controller.openmrs2_2;
 import org.junit.jupiter.api.Assertions;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
+import org.openmrs.CodedOrFreeText;
+import org.openmrs.ConditionVerificationStatus;
+import org.openmrs.Diagnosis;
 import org.openmrs.Encounter;
+import org.openmrs.api.DiagnosisService;
+import org.openmrs.api.EncounterService;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.webservices.rest.SimpleObject;
 import org.openmrs.module.webservices.rest.test.Util;
@@ -24,6 +29,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RequestMethod;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -76,5 +82,44 @@ public class EncounterController2_2Test  extends MainResourceControllerTest {
         Assertions.assertNotNull(result);
         Assertions.assertNotNull(result.get("diagnoses"));
         Assertions.assertEquals(2, ((List<?>) result.get("diagnoses")).size());
+    }
+
+    @Test
+    public void updateEncounter_shouldUpdateOwnedDiagnosisAndIgnoreUnownedDiagnosisWhenSentByUuid() throws Exception {
+        executeDataSet("patientDiagnosisDataSet.xml");
+        EncounterService es = Context.getEncounterService();
+        DiagnosisService ds = Context.getDiagnosisService();
+
+        String encounterUuid = "6519d653-393b-4118-9c83-a3715b82d4ac"; // encounter 3 from standard test dataset
+        String ownedDiagnosisUuid = "a9e13c57-5f0e-4b65-819b-4f0cd312d82d"; // belongs to encounter 3
+
+        Encounter otherEncounter = es.getEncounter(4);
+        Diagnosis unownedDiagnosis = new Diagnosis();
+        unownedDiagnosis.setEncounter(otherEncounter);
+        unownedDiagnosis.setPatient(otherEncounter.getPatient());
+        unownedDiagnosis.setDiagnosis(new CodedOrFreeText(null, null, "Unowned Diagnosis"));
+        unownedDiagnosis.setCertainty(ConditionVerificationStatus.CONFIRMED);
+        unownedDiagnosis.setRank(2);
+        ds.save(unownedDiagnosis);
+
+        Context.flushSession();
+        Context.clearSession();
+
+        String unownedDiagnosisUuid = unownedDiagnosis.getUuid();
+        SimpleObject payload = new SimpleObject().add("diagnoses", Arrays.asList(
+                new SimpleObject().add("uuid", ownedDiagnosisUuid).add("rank", 1).add("voided", true),
+                new SimpleObject().add("uuid", unownedDiagnosisUuid).add("rank", 9).add("voided", true)));
+
+        handle(newPostRequest(getURI() + "/" + encounterUuid, payload));
+        Context.flushSession();
+        Context.clearSession();
+
+        Diagnosis reloadedOwned = ds.getDiagnosisByUuid(ownedDiagnosisUuid);
+        Assertions.assertEquals(1, reloadedOwned.getRank());
+        Assertions.assertTrue(reloadedOwned.getVoided());
+
+        Diagnosis reloadedUnowned = ds.getDiagnosisByUuid(unownedDiagnosisUuid);
+        Assertions.assertEquals(2, reloadedUnowned.getRank());
+        Assertions.assertFalse(reloadedUnowned.getVoided());
     }
 }

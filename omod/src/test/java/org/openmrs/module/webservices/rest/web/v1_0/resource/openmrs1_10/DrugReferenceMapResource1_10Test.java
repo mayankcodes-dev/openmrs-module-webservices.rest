@@ -9,7 +9,10 @@
  */
 package org.openmrs.module.webservices.rest.web.v1_0.resource.openmrs1_10;
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openmrs.Drug;
 import org.openmrs.DrugReferenceMap;
 import org.openmrs.api.context.Context;
 import org.openmrs.module.webservices.rest.web.RestTestConstants1_10;
@@ -59,5 +62,18 @@ public class DrugReferenceMapResource1_10Test extends BaseDelegatingResourceTest
 		assertPropPresent("conceptReferenceTerm");
 		assertPropPresent("conceptMapType");
 		assertPropPresent("auditInfo");
+	}
+	
+	@Test
+	public void isOwnedByParent_shouldReturnTrueOnlyForOwningDrug() {
+		DrugReferenceMap map = getObject();
+		Drug owningDrug = map.getDrug();
+		Drug otherDrug = Context.getConceptService().getDrugByUuid("sece2323fa-0fa0-461f-9b59-6765997d849d");
+		Assertions.assertNotNull(otherDrug);
+		
+		Assertions.assertTrue(getResource().isOwnedByParent(map, owningDrug));
+		Assertions.assertFalse(getResource().isOwnedByParent(map, otherDrug));
+		Assertions.assertFalse(getResource().isOwnedByParent(map, null));
+		Assertions.assertFalse(getResource().isOwnedByParent(map, map));
 	}
 }

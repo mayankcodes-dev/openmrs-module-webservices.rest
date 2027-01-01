@@ -15,6 +15,7 @@ import org.openmrs.ConceptName;
 import org.openmrs.Drug;
 import org.openmrs.Encounter;
 import org.openmrs.Obs;
+import org.openmrs.Order;
 import org.openmrs.Person;
 import org.openmrs.PersonName;
 import org.openmrs.User;
@@ -248,5 +249,30 @@ public class ConversionUtil1_9Test extends BaseModuleWebContextSensitiveTest {
         assertInstanceOf(Visit.class, converted);
         assertEquals(visit.getUuid(), ((Visit) converted).getUuid());
         assertEquals(originalStopDatetime, ((Visit) converted).getStopDatetime());
+    }
+
+    @Test
+    public void convert_shouldGuardAgainstSelfParentAndNonOwnedImmutableTypes() {
+        Obs obs = Context.getObsService().getObs(7);
+        assertNotNull(obs);
+        Double originalValue = obs.getValueNumeric();
+
+        SimpleObject selfUpdateMap = new SimpleObject()
+                .add("uuid", obs.getUuid())
+                .add("value", 999.0);
+        Object selfConverted = ConversionUtil.convert(selfUpdateMap, Obs.class, obs);
+        assertInstanceOf(Obs.class, selfConverted);
+        assertEquals(originalValue, ((Obs) selfConverted).getValueNumeric());
+
+        Order order = Context.getOrderService().getOrder(1);
+        assertNotNull(order);
+        Encounter encounter = order.getEncounter();
+        String originalInstructions = order.getInstructions();
+        SimpleObject orderMap = new SimpleObject()
+                .add("uuid", order.getUuid())
+                .add("instructions", "Injected instructions");
+        Object orderConverted = ConversionUtil.convert(orderMap, Order.class, encounter);
+        assertInstanceOf(Order.class, orderConverted);
+        assertEquals(originalInstructions, ((Order) orderConverted).getInstructions());
     }
 }

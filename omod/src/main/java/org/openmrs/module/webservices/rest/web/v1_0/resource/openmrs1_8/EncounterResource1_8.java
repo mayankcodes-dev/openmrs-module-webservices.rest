@@ -39,6 +39,7 @@ import org.openmrs.module.webservices.rest.web.resource.impl.EmptySearchResult;
 import org.openmrs.module.webservices.rest.web.resource.impl.NeedsPaging;
 import org.openmrs.module.webservices.rest.web.resource.impl.ServiceSearcher;
 import org.openmrs.module.webservices.rest.web.response.ResponseException;
+import org.openmrs.util.OpenmrsUtil;
 import org.openmrs.util.PrivilegeConstants;
 
 import java.util.Date;
@@ -267,8 +268,15 @@ public class EncounterResource1_8 extends DataDelegatingCrudResource<Encounter> 
 	@PropertySetter("obs")
 	public static void setObs(Encounter instance, Set<Obs> obs) {
 		instance.getAllObs(true).clear();
-		for (Obs o : obs)
+		if (obs == null) {
+			return;
+		}
+		for (Obs o : obs) {
+			if (o.getEncounter() != null && !OpenmrsUtil.nullSafeEquals(o.getEncounter(), instance)) {
+				continue;
+			}
 			instance.addObs(o);
+		}
 	}
 
     @PropertyGetter("orders")

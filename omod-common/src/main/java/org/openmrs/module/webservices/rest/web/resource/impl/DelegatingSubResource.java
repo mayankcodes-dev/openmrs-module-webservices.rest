@@ -52,6 +52,19 @@ public abstract class DelegatingSubResource<T, P, PR extends DelegatingCrudResou
 	public abstract P getParent(T instance);
 	
 	/**
+	 * @see org.openmrs.module.webservices.rest.web.resource.api.Converter#isOwnedByParent(Object,
+	 *      Object)
+	 */
+	@Override
+	public boolean isOwnedByParent(T instance, Object parentInstance) {
+		if (parentInstance == null) {
+			return false;
+		}
+		P expectedParent = getParent(instance);
+		return expectedParent != null && OpenmrsUtil.nullSafeEquals(expectedParent, parentInstance);
+	}
+	
+	/**
 	 * Sets the parent property on the given instance of this subresource
 	 * 
 	 * @param instance

@@ -30,13 +30,11 @@ import org.openmrs.module.webservices.rest.web.resource.impl.BaseDelegatingResou
 import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingResourceDescription;
 import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingResourceDescription.Property;
 import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingResourceHandler;
-import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingSubResource;
 import org.openmrs.module.webservices.rest.web.response.ConversionException;
 import org.openmrs.security.Authorize;
 import org.openmrs.security.DomainObjectAuthorizationRule;
 import org.openmrs.util.HandlerUtil;
 import org.openmrs.util.LocaleUtility;
-import org.openmrs.util.OpenmrsUtil;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.lang.reflect.Array;
@@ -420,10 +418,16 @@ public class ConversionUtil {
 		} else if (!canUpdateExistingNestedObject(converter, ret, parentInstance)) {
 			// Treat referenced objects fetched by uuid as read-only references so nested payloads
 			// cannot bypass top-level validation and authorization rules, unless the object is an
-			// owned sub-resource of the parent instance currently being populated.
+			// owned child of the parent instance currently being populated.
+			return ret;
+		} else if (converter instanceof BaseDelegatingResource) {
+			Map<String, Object> updateMap = new java.util.HashMap<String, Object>(map);
+			updateMap.remove(RestConstants.PROPERTY_FOR_TYPE);
+			((BaseDelegatingResource) converter).setConvertedPropertiesForNestedUpdate(ret, updateMap);
 			return ret;
 		}
 		
+		Set<String> appliedProperties = new HashSet<String>();
 		// If the converter is a resource handler use the order of properties of its default representation
 		if (converter instanceof DelegatingResourceHandler) {
 			
@@ -435,13 +439,14 @@ public class ConversionUtil {
 				for (Map.Entry<String, Property> prop : resDesc.getProperties().entrySet()) {
 					if (map.containsKey(prop.getKey()) && !RestConstants.PROPERTY_FOR_TYPE.equals(prop.getKey())) {
 						converter.setProperty(ret, prop.getKey(), map.get(prop.getKey()));
+						appliedProperties.add(prop.getKey());
 					}
 				}
 			}
 		}
 		
 		for (Map.Entry<String, ?> prop : map.entrySet()) {
-			if (RestConstants.PROPERTY_FOR_TYPE.equals(prop.getKey()))
+			if (RestConstants.PROPERTY_FOR_TYPE.equals(prop.getKey()) || appliedProperties.contains(prop.getKey()))
 				continue;
 			converter.setProperty(ret, prop.getKey(), prop.getValue());
 		}
@@ -451,11 +456,10 @@ public class ConversionUtil {
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	private static boolean canUpdateExistingNestedObject(Converter converter, Object existingObject,
 	        Object parentInstance) {
-		if (parentInstance == null || !(converter instanceof DelegatingSubResource)) {
+		if (parentInstance == null || existingObject == null || existingObject == parentInstance) {
 			return false;
 		}
-		Object expectedParent = ((DelegatingSubResource) converter).getParent(existingObject);
-		return expectedParent != null && OpenmrsUtil.nullSafeEquals(expectedParent, parentInstance);
+		return converter.isOwnedByParent(existingObject, parentInstance);
 	}
 	
 	/**

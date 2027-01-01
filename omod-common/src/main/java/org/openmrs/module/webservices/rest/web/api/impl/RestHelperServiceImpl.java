@@ -16,6 +16,7 @@ import org.openmrs.api.impl.BaseOpenmrsService;
 import org.openmrs.module.webservices.rest.web.api.RestHelperService;
 import org.openmrs.module.webservices.rest.web.resource.api.SearchHandler;
 import org.openmrs.module.webservices.rest.web.resource.impl.DelegatingSubclassHandler;
+import org.hibernate.FlushMode;
 import org.hibernate.Session;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -152,5 +153,21 @@ public class RestHelperServiceImpl extends BaseOpenmrsService implements RestHel
 	public List<DelegatingSubclassHandler> getRegisteredRegisteredSubclassHandlers() {
 		final List<DelegatingSubclassHandler> result = getRegisteredComponents(DelegatingSubclassHandler.class);
 		return result != null ? result : new ArrayList<DelegatingSubclassHandler>();
+	}
+	
+	/**
+	 * @see RestHelperService#executeWithManualFlush(Runnable)
+	 */
+	@Override
+	public void executeWithManualFlush(Runnable action) {
+		Session session = getHibernateSession();
+		FlushMode previousFlushMode = session.getHibernateFlushMode();
+		session.setHibernateFlushMode(FlushMode.MANUAL);
+		try {
+			action.run();
+		}
+		finally {
+			session.setHibernateFlushMode(previousFlushMode);
+		}
 	}
 }
